@@ -3,7 +3,8 @@ source('strava_fit_pipeline.R')
 
 process_strava(
   input = 'raw_data',
-  output_dir = 'data'
+  output_dir = 'data',
+  strict = FALSE
 )
 
 # Alternatively: input can be the extracted export folder, a full export ZIP
