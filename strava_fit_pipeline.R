@@ -212,6 +212,7 @@ process_strava <- function(input, metadata_csv = NULL, output_dir = 'strava_csv'
         })
       }
       parsed <- FITfileR::readFitFile(source)
+      parsed <- .fit_normalize_duplicate_scalars(parsed)
       .fit_tables(parsed, m, sample_seconds)
     }, warning = function(w) {
       notes <<- c(notes, conditionMessage(w)); invokeRestart('muffleWarning')
@@ -258,3 +259,56 @@ if (sys.nframe() == 0L) {
     process_strava(args[1], if (length(args) == 3L) args[3] else NULL, args[2])
   }
 }
+
+.fit_normalize_duplicate_scalars <- function(fit) {
+  repaired <- 0L
+  
+  for (i in seq_along(fit@messages)) {
+    msg <- fit@messages[[i]]
+    
+    # Restrict the workaround to record messages.
+    if (msg@definition@global_message_number != 20L) next
+    
+    fields <- msg@definition@field_defs$field_def_num
+    targets <- which(fields %in% c(73L, 78L))
+    
+    for (j in targets) {
+      raw <- msg@fields[[j]]
+      
+      # Ordinary scalar fields need no change.
+      if (!is.list(raw) && length(raw) == 1L) next
+      
+      values <- unlist(raw, recursive = TRUE, use.names = FALSE)
+      
+      # Collapse only identical numeric values. Preserve missing values
+      # only when every element is missing.
+      identical_values <- is.numeric(values) &&
+        length(values) > 0L &&
+        (all(is.na(values)) ||
+           (!anyNA(values) && all(values == values[1L])))
+      
+      if (!identical_values) {
+        stop(
+          "Cannot normalize conflicting values in record field ",
+          fields[j]
+        )
+      }
+      
+      msg@fields[[j]] <- values[1L]
+      repaired <- repaired + 1L
+    }
+    
+    fit@messages[[i]] <- msg
+  }
+  
+  if (repaired > 0L) {
+    warning(
+      "Normalized ", repaired,
+      " duplicated enhanced speed/altitude fields",
+      call. = FALSE
+    )
+  }
+  
+  fit
+}
+
